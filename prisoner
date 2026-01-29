@@ -1,0 +1,813 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { 
+  Shield, 
+  Sword, 
+  Info, 
+  RefreshCcw, 
+  TrendingUp, 
+  Users, 
+  Zap, 
+  Brain, 
+  Lock, 
+  Trophy,
+  BarChart3,
+  History as HistoryIcon,
+  Settings2,
+  FastForward,
+  FlaskConical,
+  Play,
+  Pause,
+  ChevronRight
+} from 'lucide-react';
+
+// --- Default Game Configurations ---
+const DEFAULT_PAYOFF = {
+  CC: { user: 3, opponent: 3, label: 'Mutual Cooperation' },
+  CD: { user: 0, opponent: 5, label: 'Sucker Payoff' },
+  DC: { user: 5, opponent: 0, label: 'Temptation' },
+  DD: { user: 1, opponent: 1, label: 'Mutual Defection' }
+};
+
+const STRATEGIES = [
+  {
+    id: 'tit-for-tat',
+    name: 'Tit for Tat',
+    description: 'Starts by cooperating, then repeats your previous move. It is fair and forgiving.',
+    icon: <Users className="w-5 h-5" />,
+    color: 'text-blue-400',
+    logic: (history, isOpponent) => {
+      if (history.length === 0) return 'C';
+      return isOpponent ? history[history.length - 1].userMove : history[history.length - 1].opponentMove;
+    }
+  },
+  {
+    id: 'always-defect',
+    name: 'The Cynic',
+    description: 'Will betray you every single time, regardless of what you do. Maximizes short-term gain.',
+    icon: <Sword className="w-5 h-5" />,
+    color: 'text-rose-500',
+    logic: () => 'D'
+  },
+  {
+    id: 'always-cooperate',
+    name: 'The Saint',
+    description: 'Always chooses to cooperate. Easily exploitable but maintains total trust.',
+    icon: <Shield className="w-5 h-5" />,
+    color: 'text-emerald-400',
+    logic: () => 'C'
+  },
+  {
+    id: 'grudger',
+    name: 'The Grudger',
+    description: 'Cooperates until you betray them once. After that, they will defect forever.',
+    icon: <Zap className="w-5 h-5" />,
+    color: 'text-orange-400',
+    logic: (history, isOpponent) => {
+      const betrayed = history.some(h => (isOpponent ? h.userMove === 'D' : h.opponentMove === 'D'));
+      return betrayed ? 'D' : 'C';
+    }
+  },
+  {
+    id: 'random',
+    name: 'The Chaos',
+    description: 'Acts completely randomly. Impossible to predict or manipulate.',
+    icon: <Brain className="w-5 h-5" />,
+    color: 'text-purple-400',
+    logic: () => (Math.random() > 0.5 ? 'C' : 'D')
+  }
+];
+
+const ROUND_OPTIONS = [5, 10, 20, 50];
+
+// --- Main App Component ---
+export default function App() {
+  const [view, setView] = useState('lobby'); // lobby, game, summary, theory, sandbox
+  const [opponent, setOpponent] = useState(STRATEGIES[0]);
+  const [rounds, setRounds] = useState(10);
+  const [currentRound, setCurrentRound] = useState(1);
+  const [history, setHistory] = useState([]);
+  const [scores, setScores] = useState({ user: 0, opponent: 0 });
+  const [gameState, setGameState] = useState('active'); // active, roundResult, finished
+  const [lastRoundData, setLastRoundData] = useState(null);
+  const [customPayoff, setCustomPayoff] = useState(DEFAULT_PAYOFF);
+
+  // Auto-advance logic for standard game
+  useEffect(() => {
+    let timer;
+    if (view === 'game' && gameState === 'roundResult') {
+      if (currentRound < rounds) {
+        timer = setTimeout(() => {
+          nextRound();
+        }, 1500); 
+      } else {
+        timer = setTimeout(() => {
+          setGameState('finished');
+          setView('summary');
+        }, 1500);
+      }
+    }
+    return () => clearTimeout(timer);
+  }, [gameState, currentRound, rounds, view]);
+
+  const startGame = (selectedOpponent) => {
+    setOpponent(selectedOpponent);
+    setHistory([]);
+    setScores({ user: 0, opponent: 0 });
+    setCurrentRound(1);
+    setGameState('active');
+    setView('game');
+  };
+
+  const handleChoice = (userMove) => {
+    if (gameState !== 'active') return;
+
+    const opponentMove = opponent.logic(history, true);
+    const key = userMove + opponentMove;
+    const result = customPayoff[key];
+
+    const roundData = {
+      round: currentRound,
+      userMove,
+      opponentMove,
+      userScore: result.user,
+      opponentScore: result.opponent,
+      label: result.label
+    };
+
+    setLastRoundData(roundData);
+    setHistory(prev => [...prev, roundData]);
+    setScores(prev => ({
+      user: prev.user + result.user,
+      opponent: prev.opponent + result.opponent
+    }));
+    setGameState('roundResult');
+  };
+
+  const nextRound = () => {
+    setCurrentRound(prev => prev + 1);
+    setGameState('active');
+  };
+
+  const resetToLobby = () => {
+    setView('lobby');
+    setHistory([]);
+    setGameState('active');
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-sky-500/30">
+      <div className="fixed inset-0 overflow-hidden pointer-events-none opacity-20">
+        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-blue-600 rounded-full blur-[120px]" />
+        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-purple-600 rounded-full blur-[120px]" />
+      </div>
+
+      <main className="relative z-10 max-w-5xl mx-auto px-4 py-8">
+        <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-12">
+          {/* Main Identity & Credit Area */}
+          <div className="flex items-center gap-4">
+            <div className="p-2.5 bg-sky-500/10 rounded-xl border border-sky-500/20 shadow-lg shadow-sky-500/5">
+              <Lock className="w-8 h-8 text-sky-400" />
+            </div>
+            <div className="flex flex-col">
+              <div className="flex items-baseline gap-2">
+                <h1 className="text-2xl font-black tracking-tighter bg-clip-text text-transparent bg-gradient-to-r from-sky-400 to-indigo-400 uppercase">
+                  Trust Protocol
+                </h1>
+                <span className="text-[10px] text-slate-500 font-mono tracking-widest uppercase opacity-70">Lab v4.0</span>
+              </div>
+              <div className="mt-1 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+                <span className="text-[10px] text-slate-400 font-medium tracking-wide uppercase">Developed by</span>
+                <span className="hidden sm:inline text-slate-700 text-[10px]">•</span>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-xs font-bold text-white tracking-tight">Srikanth V</span>
+                  <span className="text-[10px] text-slate-500 italic">Manager, Indian School of Business</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Navigation Controls */}
+          <div className="flex gap-2 w-full md:w-auto">
+             <button 
+              onClick={() => setView('sandbox')}
+              className={`flex-1 md:flex-none px-4 py-2 text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-2 ${
+                view === 'sandbox' ? 'bg-purple-500 text-white shadow-lg shadow-purple-500/20' : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+              }`}
+            >
+              <FlaskConical className="w-4 h-4" />
+              Sandbox
+            </button>
+            <button 
+              onClick={() => setView('theory')}
+              className="px-4 py-2 text-sm font-medium text-slate-400 hover:text-white transition-colors"
+            >
+              Theory
+            </button>
+            <button 
+              onClick={resetToLobby}
+              className="px-4 py-2 text-sm font-medium bg-slate-900 border border-slate-800 rounded-lg hover:bg-slate-800 transition-all flex items-center gap-2"
+            >
+              <RefreshCcw className="w-4 h-4" />
+              Lobby
+            </button>
+          </div>
+        </header>
+
+        {view === 'lobby' && (
+          <Lobby 
+            onStart={startGame} 
+            rounds={rounds} 
+            setRounds={setRounds} 
+          />
+        )}
+        {view === 'game' && (
+          <GameBoard 
+            opponent={opponent}
+            currentRound={currentRound}
+            totalRounds={rounds}
+            scores={scores}
+            history={history}
+            gameState={gameState}
+            lastRoundData={lastRoundData}
+            onChoice={handleChoice}
+            payoff={customPayoff}
+          />
+        )}
+        {view === 'summary' && (
+          <Summary 
+            scores={scores} 
+            history={history} 
+            opponent={opponent} 
+            onRestart={resetToLobby} 
+          />
+        )}
+        {view === 'theory' && <TheoryView onClose={() => setView('lobby')} />}
+        {view === 'sandbox' && (
+          <SandboxView 
+            payoff={customPayoff} 
+            setPayoff={setCustomPayoff} 
+          />
+        )}
+      </main>
+
+      <footer className="relative z-10 text-center py-12 opacity-40 text-[9px] font-mono tracking-[0.3em] uppercase">
+        Instructional Simulation Framework • Global Trust Parameters Active
+      </footer>
+    </div>
+  );
+}
+
+// --- Sub-components ---
+
+function Lobby({ onStart, rounds, setRounds }) {
+  return (
+    <div className="space-y-12 animate-in fade-in slide-in-from-bottom-4 duration-700">
+      <div className="text-center max-w-2xl mx-auto">
+        <h2 className="text-4xl font-bold mb-4 italic tracking-tight">Select Strategy</h2>
+        <p className="text-slate-400 text-lg leading-relaxed">
+          Test your negotiation skills against established behavioral models.
+        </p>
+      </div>
+
+      <div className="max-w-md mx-auto p-6 bg-slate-900/50 border border-slate-800 rounded-3xl">
+        <h3 className="text-xs font-mono text-slate-500 uppercase mb-6 flex items-center justify-center gap-2">
+          <Settings2 className="w-4 h-4" /> Iteration Count
+        </h3>
+        <div className="grid grid-cols-4 gap-2">
+          {ROUND_OPTIONS.map((opt) => (
+            <button
+              key={opt}
+              onClick={() => setRounds(opt)}
+              className={`py-3 rounded-xl font-bold transition-all ${
+                rounds === opt 
+                ? 'bg-sky-500 text-white shadow-[0_0_20px_rgba(14,165,233,0.3)]' 
+                : 'bg-slate-950 text-slate-400 hover:bg-slate-800'
+              }`}
+            >
+              {opt}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {STRATEGIES.map((strat) => (
+          <button
+            key={strat.id}
+            onClick={() => onStart(strat)}
+            className="group relative flex flex-col items-start p-6 rounded-2xl bg-slate-900 border border-slate-800 hover:border-sky-500/50 hover:bg-slate-800/50 transition-all text-left overflow-hidden"
+          >
+            <div className={`mb-4 p-3 rounded-xl bg-slate-950 border border-slate-800 group-hover:scale-110 transition-transform ${strat.color}`}>
+              {strat.icon}
+            </div>
+            <h3 className="text-xl font-bold mb-2 uppercase tracking-tighter">{strat.name}</h3>
+            <p className="text-slate-400 text-sm leading-relaxed mb-4">{strat.description}</p>
+            <div className="mt-auto flex items-center gap-2 text-sky-400 font-bold text-xs uppercase tracking-widest">
+              Commence Match <ChevronRight className="w-3 h-3" />
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function GameBoard({ 
+  opponent, 
+  currentRound, 
+  totalRounds, 
+  scores, 
+  history, 
+  gameState, 
+  lastRoundData, 
+  onChoice,
+  payoff
+}) {
+  return (
+    <div className="space-y-8 animate-in zoom-in-95 duration-500">
+      <div className="grid grid-cols-3 gap-4">
+        <ScoreCard label="You" score={scores.user} color="text-emerald-400" />
+        <div className="flex flex-col items-center justify-center p-6 text-center bg-slate-900/20 border border-white/5 rounded-3xl">
+          <div className="text-xs font-mono text-slate-500 uppercase mb-2">Iteration</div>
+          <div className="text-2xl font-bold">{currentRound} <span className="text-slate-600">/</span> {totalRounds}</div>
+          <div className="w-full h-1.5 bg-slate-800 rounded-full mt-3 overflow-hidden">
+            <div 
+              className="h-full bg-sky-500 transition-all duration-500" 
+              style={{ width: `${(currentRound / totalRounds) * 100}%` }}
+            />
+          </div>
+        </div>
+        <ScoreCard label="AI" score={scores.opponent} color="text-rose-400" />
+      </div>
+
+      <div className="relative grid md:grid-cols-2 gap-8 items-center">
+        <div className="space-y-6">
+          <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-xl">
+            <div className="flex items-center gap-3 mb-4">
+              <div className={`p-2 rounded-lg bg-slate-950 ${opponent.color}`}>
+                {opponent.icon}
+              </div>
+              <h4 className="font-bold text-lg">{opponent.name}</h4>
+            </div>
+            
+            <div className="h-24 flex items-center justify-center border-t border-white/5 mt-4">
+              {gameState === 'active' ? (
+                <div className="text-slate-500 italic flex items-center gap-2">
+                  <div className="w-1 h-1 bg-slate-500 rounded-full animate-ping" />
+                  Opponent awaiting data...
+                </div>
+              ) : (
+                <div className="flex items-center gap-8 animate-in slide-in-from-bottom-2">
+                  <MoveDisplay label="YOU" move={lastRoundData?.userMove} />
+                  <div className="text-slate-700 text-3xl font-black">X</div>
+                  <MoveDisplay label="AI" move={lastRoundData?.opponentMove} isOpponent />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <ChoiceButton 
+              type="C" 
+              label="COOPERATE" 
+              active={gameState === 'active'} 
+              onClick={() => onChoice('C')} 
+              icon={<Shield className="w-8 h-8" />}
+              color="emerald"
+            />
+            <ChoiceButton 
+              type="D" 
+              label="DEFECT" 
+              active={gameState === 'active'} 
+              onClick={() => onChoice('D')} 
+              icon={<Sword className="w-8 h-8" />}
+              color="rose"
+            />
+          </div>
+
+          {gameState === 'roundResult' && (
+            <div className="flex items-center justify-center gap-2 text-sky-400 font-mono text-xs uppercase tracking-widest animate-pulse">
+              <FastForward className="w-4 h-4" /> Next Transmission Incoming...
+            </div>
+          )}
+        </div>
+
+        <div className="bg-slate-950 p-6 rounded-3xl border border-white/5 shadow-inner">
+          <h4 className="text-[10px] font-mono text-slate-500 uppercase mb-6 flex items-center gap-2 tracking-[0.2em]">
+            <BarChart3 className="w-4 h-4 text-sky-500" /> Strategy Matrix
+          </h4>
+          <div className="grid grid-cols-2 grid-rows-2 gap-3">
+            <MatrixCell 
+              label="C / C" 
+              sub={`+${payoff.CC.user} / +${payoff.CC.opponent}`} 
+              active={lastRoundData?.userMove === 'C' && lastRoundData?.opponentMove === 'C'} 
+              color="border-emerald-500/30"
+            />
+            <MatrixCell 
+              label="C / D" 
+              sub={`${payoff.CD.user} / +${payoff.CD.opponent}`} 
+              active={lastRoundData?.userMove === 'C' && lastRoundData?.opponentMove === 'D'}
+              color="border-amber-500/30"
+            />
+            <MatrixCell 
+              label="D / C" 
+              sub={`+${payoff.DC.user} / ${payoff.DC.opponent}`} 
+              active={lastRoundData?.userMove === 'D' && lastRoundData?.opponentMove === 'C'}
+              color="border-blue-500/30"
+            />
+            <MatrixCell 
+              label="D / D" 
+              sub={`+${payoff.DD.user} / +${payoff.DD.opponent}`} 
+              active={lastRoundData?.userMove === 'D' && lastRoundData?.opponentMove === 'D'}
+              color="border-rose-500/30"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="border-t border-white/5 pt-8">
+        <h5 className="text-[10px] font-mono text-slate-500 uppercase mb-4 flex items-center gap-2 tracking-[0.2em]">
+          <HistoryIcon className="w-4 h-4" /> Historical Data
+        </h5>
+        <div className="flex gap-2 overflow-x-auto pb-4 scrollbar-hide">
+          {history.map((h, i) => (
+            <div key={i} className="flex-shrink-0 w-20 p-2 bg-slate-900 border border-white/5 rounded-xl text-center">
+              <div className="text-[9px] text-slate-600 mb-1">R{h.round}</div>
+              <div className="text-xs font-bold mb-1">
+                <span className={h.userMove === 'C' ? 'text-emerald-400' : 'text-rose-400'}>{h.userMove}</span>
+                <span className="mx-1 text-slate-700">|</span>
+                <span className={h.opponentMove === 'C' ? 'text-emerald-400' : 'text-rose-400'}>{h.opponentMove}</span>
+              </div>
+              <div className="text-[10px] text-slate-400">+{h.userScore}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SandboxView({ payoff, setPayoff }) {
+  const [strategyA, setStrategyA] = useState(STRATEGIES[0]);
+  const [strategyB, setStrategyB] = useState(STRATEGIES[1]);
+  const [battleRounds, setBattleRounds] = useState(20);
+  const [battleHistory, setBattleHistory] = useState([]);
+  const [battleScores, setBattleScores] = useState({ a: 0, b: 0 });
+  const [isFighting, setIsFighting] = useState(false);
+  const battleIntervalRef = useRef(null);
+
+  const stopBattle = useCallback(() => {
+    setIsFighting(false);
+    if (battleIntervalRef.current) clearInterval(battleIntervalRef.current);
+  }, []);
+
+  const runRound = useCallback(() => {
+    setBattleHistory(prev => {
+      if (prev.length >= battleRounds) {
+        stopBattle();
+        return prev;
+      }
+
+      const adapterHistory = prev.map(h => ({
+        userMove: h.aMove,
+        opponentMove: h.bMove
+      }));
+
+      const aMove = strategyA.logic(adapterHistory, false);
+      const bMove = strategyB.logic(adapterHistory, true);
+      const key = aMove + bMove;
+      const result = payoff[key];
+
+      setBattleScores(s => ({
+        a: s.a + result.user,
+        b: s.b + result.opponent
+      }));
+
+      return [...prev, { round: prev.length + 1, aMove, bMove, aGain: result.user, bGain: result.opponent }];
+    });
+  }, [strategyA, strategyB, battleRounds, payoff, stopBattle]);
+
+  useEffect(() => {
+    if (isFighting) {
+      battleIntervalRef.current = setInterval(runRound, 150);
+    } else {
+      if (battleIntervalRef.current) clearInterval(battleIntervalRef.current);
+    }
+    return () => clearInterval(battleIntervalRef.current);
+  }, [isFighting, runRound]);
+
+  const startBattle = () => {
+    setBattleHistory([]);
+    setBattleScores({ a: 0, b: 0 });
+    setIsFighting(true);
+  };
+
+  const updatePayoff = (key, player, val) => {
+    const newVal = parseInt(val) || 0;
+    setPayoff(prev => ({
+      ...prev,
+      [key]: { ...prev[key], [player]: newVal }
+    }));
+  };
+
+  return (
+    <div className="space-y-12 animate-in fade-in duration-500">
+      <div className="grid lg:grid-cols-2 gap-8">
+        <div className="bg-slate-900 border border-white/5 rounded-3xl p-8">
+          <h3 className="text-xl font-bold mb-2 flex items-center gap-2">
+            <Settings2 className="w-5 h-5 text-purple-400" />
+            Parameter Modification
+          </h3>
+          <p className="text-slate-500 text-sm mb-8">
+            Change the point values for each outcome to see how it shifts the Nash Equilibrium.
+          </p>
+          
+          <div className="grid grid-cols-2 gap-4">
+            {Object.keys(payoff).map(key => (
+              <div key={key} className="bg-slate-950 p-4 rounded-2xl border border-white/5 space-y-3">
+                <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">{key.split('').join(' / ')}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[9px] text-slate-600 block mb-1">STRAT A</label>
+                    <input 
+                      type="number" 
+                      value={payoff[key].user} 
+                      onChange={(e) => updatePayoff(key, 'user', e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-sm text-emerald-400 font-bold outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-slate-600 block mb-1">STRAT B</label>
+                    <input 
+                      type="number" 
+                      value={payoff[key].opponent} 
+                      onChange={(e) => updatePayoff(key, 'opponent', e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-sm text-rose-400 font-bold outline-none focus:border-rose-500"
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <button 
+            onClick={() => setPayoff(DEFAULT_PAYOFF)}
+            className="mt-6 text-xs text-slate-500 hover:text-white flex items-center gap-1 uppercase tracking-widest font-bold"
+          >
+            <RefreshCcw className="w-3 h-3" /> Reset Defaults
+          </button>
+        </div>
+
+        <div className="bg-slate-900 border border-white/5 rounded-3xl p-8 flex flex-col">
+          <h3 className="text-xl font-bold mb-2 flex items-center gap-2">
+            <Play className="w-5 h-5 text-emerald-400" />
+            AI Tournament Lab
+          </h3>
+          <p className="text-slate-500 text-sm mb-8">
+            Observe two distinct strategies battle in an automated sequence.
+          </p>
+
+          <div className="grid grid-cols-2 gap-4 mb-6">
+            <StratSelect label="Strategy A" value={strategyA} onChange={setStrategyA} />
+            <StratSelect label="Strategy B" value={strategyB} onChange={setStrategyB} />
+          </div>
+
+          <div className="flex items-center gap-4 mb-8">
+            <div className="flex-1">
+              <label className="text-[10px] text-slate-500 font-bold uppercase block mb-1">Rounds</label>
+              <input 
+                type="range" min="10" max="100" step="10" 
+                value={battleRounds} 
+                onChange={(e) => setBattleRounds(parseInt(e.target.value))}
+                className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-sky-500"
+              />
+              <div className="text-[10px] text-center mt-1 text-slate-400 font-mono">{battleRounds} Iterations</div>
+            </div>
+            <button 
+              disabled={isFighting}
+              onClick={startBattle}
+              className={`flex-1 py-3 rounded-xl font-bold transition-all shadow-lg flex items-center justify-center gap-2 ${
+                isFighting ? 'bg-slate-800 text-slate-600' : 'bg-sky-600 hover:bg-sky-500 text-white'
+              }`}
+            >
+              <Zap className="w-4 h-4" /> Run Simulation
+            </button>
+          </div>
+
+          <div className="flex-1 bg-slate-950 rounded-2xl p-4 font-mono text-xs overflow-y-auto max-h-[200px] border border-white/5 scrollbar-hide">
+            {battleHistory.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-slate-700 italic">No active simulation data...</div>
+            ) : (
+              <div className="space-y-1">
+                {battleHistory.map((h, i) => (
+                  <div key={i} className="flex justify-between border-b border-white/5 py-1">
+                    <span className="text-slate-600">R{h.round}:</span>
+                    <span>
+                      <span className={h.aMove === 'C' ? 'text-emerald-400' : 'text-rose-400'}>{h.aMove}</span>
+                      <span className="mx-2">vs</span>
+                      <span className={h.bMove === 'C' ? 'text-emerald-400' : 'text-rose-400'}>{h.bMove}</span>
+                    </span>
+                    <span className="text-slate-500">(+{h.aGain} | +{h.bGain})</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          
+          <div className="mt-4 flex justify-between px-2">
+            <div className="text-center">
+              <div className="text-[9px] text-slate-500 uppercase">A Score</div>
+              <div className="text-xl font-black text-emerald-400">{battleScores.a}</div>
+            </div>
+            <div className="text-center">
+              <div className="text-[9px] text-slate-500 uppercase">B Score</div>
+              <div className="text-xl font-black text-rose-400">{battleScores.b}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Summary({ scores, history, opponent, onRestart }) {
+  const result = scores.user > scores.opponent ? 'Victory' : scores.user < scores.opponent ? 'Defeat' : 'Draw';
+  const totalRounds = history.length;
+  const userCoopRate = Math.round((history.filter(h => h.userMove === 'C').length / totalRounds) * 100);
+  const oppCoopRate = Math.round((history.filter(h => h.opponentMove === 'C').length / totalRounds) * 100);
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-12 animate-in slide-in-from-bottom-8 duration-700">
+      <div className="text-center">
+        <div className={`inline-block mb-4 px-6 py-2 rounded-full border text-sm font-bold tracking-[0.2em] uppercase ${
+          result === 'Victory' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 
+          result === 'Defeat' ? 'bg-rose-500/10 border-rose-500/30 text-rose-400' :
+          'bg-slate-500/10 border-slate-500/30 text-slate-400'
+        }`}>
+          Session {result}
+        </div>
+        <h2 className="text-6xl font-black tracking-tight mb-2 uppercase italic">Match Over</h2>
+        <div className="flex items-center justify-center gap-12 text-6xl font-mono mt-8">
+          <div className="text-emerald-400 drop-shadow-[0_0_15px_rgba(52,211,153,0.3)]">{scores.user}</div>
+          <div className="text-slate-800 font-sans text-3xl font-black">VS</div>
+          <div className="text-rose-400 drop-shadow-[0_0_15px_rgba(251,113,133,0.3)]">{scores.opponent}</div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-6">
+        <div className="p-8 bg-slate-900 border border-slate-800 rounded-3xl shadow-xl">
+          <h4 className="text-slate-400 uppercase text-xs font-bold mb-4 tracking-wider flex items-center gap-2">
+            <Trophy className="w-4 h-4" /> Data Summary
+          </h4>
+          <div className="space-y-6">
+            <StatLine label="Total Cooperation" value={`${userCoopRate}%`} />
+            <StatLine label="AI Cooperation" value={`${oppCoopRate}%`} />
+            <StatLine label="Total Rounds" value={totalRounds} />
+            <StatLine label="Opponent Profile" value={opponent.name} />
+          </div>
+        </div>
+
+        <div className="p-8 bg-slate-900 border border-slate-800 rounded-3xl flex flex-col justify-center items-center text-center shadow-xl">
+          <h4 className="text-slate-400 uppercase text-xs font-bold mb-6 tracking-wider">Analysis</h4>
+          <p className="text-slate-300 italic mb-8 leading-relaxed">
+            {userCoopRate > 70 
+              ? `You maintained high integrity against ${opponent.name}. This strategy is stable but vulnerable to high-defect opponents.` 
+              : userCoopRate < 30 
+              ? `You played defensively. While this protects your floor, it caps your total potential credits.` 
+              : "You played a mixed strategy, adapting to the opponent's transmissions throughout the simulation."
+            }
+          </p>
+          <button 
+            onClick={onRestart}
+            className="w-full py-4 bg-white text-slate-950 font-bold rounded-2xl hover:bg-slate-200 transition-colors flex items-center justify-center gap-3 shadow-xl"
+          >
+            <RefreshCcw className="w-5 h-5" /> New Session
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TheoryView({ onClose }) {
+  return (
+    <div className="max-w-3xl mx-auto space-y-12 animate-in fade-in duration-500 bg-slate-900/50 p-8 rounded-3xl border border-white/5">
+      <div className="flex justify-between items-start">
+        <h2 className="text-3xl font-bold italic tracking-tighter">THE SOCIAL DILEMMA</h2>
+        <button onClick={onClose} className="p-2 hover:bg-slate-800 rounded-lg">
+          <RefreshCcw className="w-6 h-6 rotate-45" />
+        </button>
+      </div>
+
+      <div className="prose prose-invert max-w-none space-y-8">
+        <section>
+          <h3 className="text-sky-400 font-bold flex items-center gap-2 uppercase text-sm tracking-widest"><Info className="w-4 h-4" /> The Equilibrium</h3>
+          <p className="text-slate-300 leading-relaxed text-sm">
+            The Prisoner's Dilemma shows why two rational individuals might not cooperate, even if it is in their best interest to do so. In a single round, defection is the dominant strategy.
+          </p>
+        </section>
+
+        <section className="bg-slate-950 p-6 rounded-2xl border border-white/5">
+          <h4 className="text-emerald-400 font-bold mb-2 text-sm uppercase">Iterative Logic</h4>
+          <p className="text-slate-400 text-xs">
+            When rounds are repeated (Iterated Prisoner's Dilemma), "Tit for Tat" often emerges as the winner. It encourages cooperation through reciprocity.
+          </p>
+        </section>
+
+        <section className="grid grid-cols-2 gap-4 mt-4">
+          <TheoryCard title="Biological Symbiosis" body="Clownfish and anemones rely on mutual cooperation for survival." />
+          <TheoryCard title="Global Politics" body="Nuclear disarmament relies on transparency and trust protocols." />
+        </section>
+      </div>
+
+      <button 
+        onClick={onClose}
+        className="w-full py-4 bg-sky-500 text-white font-bold rounded-2xl hover:bg-sky-400 shadow-lg uppercase tracking-widest text-xs"
+      >
+        Close Theory
+      </button>
+    </div>
+  );
+}
+
+// --- Internal Utilities ---
+
+function ScoreCard({ label, score, color }) {
+  return (
+    <div className="bg-slate-900/50 backdrop-blur border border-white/5 p-6 rounded-3xl text-center">
+      <p className="text-[10px] font-mono text-slate-500 uppercase mb-1 tracking-widest">{label}</p>
+      <div className={`text-4xl font-black ${color}`}>{score}</div>
+    </div>
+  );
+}
+
+function ChoiceButton({ label, active, onClick, icon, color }) {
+  const base = active ? `bg-${color}-500/10 border-${color}-500/20 hover:bg-${color}-500/20 hover:border-${color}-500/50 hover:scale-[1.02]` : 'bg-slate-900 border-transparent opacity-30 grayscale';
+  return (
+    <button
+      disabled={!active}
+      onClick={onClick}
+      className={`group flex flex-col items-center gap-2 p-6 rounded-3xl border-2 transition-all ${base}`}
+    >
+      <div className={active ? `text-${color}-400` : 'text-slate-700'}>{icon}</div>
+      <span className="font-black text-xs tracking-[0.2em]">{label}</span>
+    </button>
+  );
+}
+
+function MatrixCell({ label, sub, active, color }) {
+  return (
+    <div className={`p-4 rounded-2xl border text-center transition-all duration-300 ${
+      active ? `${color} bg-white/10 scale-105 shadow-2xl ring-2 ring-white/10` : 'border-slate-800/30 opacity-10'
+    }`}>
+      <div className="text-[10px] font-bold text-white leading-tight mb-1 uppercase tracking-tighter">{label}</div>
+      <div className="text-[11px] font-mono text-slate-400">{sub}</div>
+    </div>
+  );
+}
+
+function StratSelect({ label, value, onChange }) {
+  return (
+    <div>
+      <label className="text-[10px] text-slate-500 font-bold uppercase block mb-1">{label}</label>
+      <select 
+        value={value.id} 
+        onChange={(e) => onChange(STRATEGIES.find(s => s.id === e.target.value))}
+        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-300 outline-none focus:border-sky-500"
+      >
+        {STRATEGIES.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function TheoryCard({ title, body }) {
+  return (
+    <div className="bg-slate-800/30 p-4 rounded-xl text-xs border border-white/5">
+      <strong className="block text-white mb-1 uppercase text-[10px] tracking-tight">{title}</strong>
+      <span className="text-slate-500 leading-relaxed">{body}</span>
+    </div>
+  );
+}
+
+function MoveDisplay({ label, move }) {
+  const isCoop = move === 'C';
+  return (
+    <div className="flex flex-col items-center">
+      <div className="text-[10px] font-mono text-slate-600 mb-2 uppercase">{label}</div>
+      <div className={`p-4 rounded-2xl border-2 transition-all duration-700 transform ${
+        isCoop ? 'bg-emerald-500/20 border-emerald-500 scale-110' : 'bg-rose-500/20 border-rose-500'
+      }`}>
+        {isCoop ? <Shield className="w-8 h-8 text-emerald-400" /> : <Sword className="w-8 h-8 text-rose-400" />}
+      </div>
+    </div>
+  );
+}
+
+function StatLine({ label, value }) {
+  return (
+    <div className="flex justify-between items-center border-b border-white/5 pb-2">
+      <span className="text-slate-500 text-[10px] font-bold uppercase tracking-widest">{label}</span>
+      <span className="text-white font-mono font-bold">{value}</span>
+    </div>
+  );
+}
